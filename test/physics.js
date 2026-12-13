@@ -627,5 +627,48 @@ function run(w, frames, inputs) {
     const ev = run(w, 14, i => ({1: {k: i === 0 ? P.IN.RAGE : 0}}));
     check('the Rage key fires the Rage Art with a full meter', ev.some(e => e.type === 'rageStart') && a.rageUsed);
 }
+
+{   // continuous collision: a huge sideways launch at a slow tick never passes through a pillar
+    const mapName = P.ARENAS.find(m => P.MAPS[m].plats.some(p => p.solid && !p.bumper));
+    const w = world(mapName); const pillar = w.plats.find(p => p.solid && !p.bumper);
+    const f = fighter(w, 1, pillar.x - 60, pillar.y + pillar.h - 2); f.ground = false; f.st = 'air';
+    f.vx = 4000; f.vy = 0;
+    w.events = []; P.step(w, {}, 1 / 10);
+    check(`CCD: a 4000 px/s body stops at the pillar on ${mapName}`, f.x <= pillar.x);
+    const w2 = world('colosseum'); const g = fighter(w2, 2, 800, 400); g.ground = false; g.st = 'air'; g.vy = 6000;
+    w2.events = []; P.step(w2, {}, 1 / 10);
+    const floor = w2.plats.filter(p => p.x <= 800 && p.x + p.w >= 800 && p.y >= 400).sort((a, b) => a.y - b.y)[0];
+    check('CCD: a 6000 px/s fall lands on the first floor, never below it', floor && g.y <= floor.y + 0.01);
+}
+{   // coyote time and jump buffering
+    const w = world('colosseum'); const f = fighter(w, 1, 800);
+    run(w, 2, {});
+    f.ground = false; f.st = 'air'; f.coyote = P.C.COYOTE; f.vy = 50;          // just walked off a ledge
+    run(w, 1, {1: {k: P.IN.JUMP}});
+    check('coyote time: a jump just after leaving a ledge is a full jump', f.vy <= -P.C.JUMP + 100 && f.jumps === 1);
+    const w2 = world('colosseum'); const g = fighter(w2, 1, 800); run(w2, 2, {});
+    g.ground = false; g.st = 'air'; g.jumps = 0; g.y -= 20; g.vy = 300;          // out of jumps, about to land
+    run(w2, 1, {1: {k: P.IN.JUMP}});
+    const ev = run(w2, 4, {1: {k: P.IN.JUMP}});                                   // (still held: no new press)
+    check('jump buffering: a jump pressed just before landing fires on touchdown', ev.some(e => e.type === 'jump'));
+}
+{   // crates: on every arena, 200 drops each land on a real surface, never inside a pillar
+    let bad = 0;
+    for (const m of P.ARENAS) {
+        for (let i = 0; i < 200; i++) {
+            const w = world(m); w.weapons = true; w.crateT = 0; w.crates = [];
+            run(w, 1, {});
+            const c = w.crates[0];
+            if (!c) continue;
+            run(w, 150, {});
+            const cc = w.crates[0];
+            if (!cc) continue;
+            const inPillar = w.plats.some(p => p.solid && p.alive && cc.x > p.x - 4 && cc.x < p.x + p.w + 4 && cc.y > p.y + 4);
+            const onTop = w.plats.some(p => p.alive && Math.abs(p.y - cc.y) < 3 && cc.x >= p.x && cc.x <= p.x + p.w);
+            if (inPillar || (cc.landed && !onTop)) bad++;
+        }
+    }
+    check('crates: every drop on every arena lands on a top, never in a pillar', bad === 0);
+}
 console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exit(failures ? 1 : 0);

@@ -5,13 +5,17 @@
 const Lobby = (() => {
     const {W, MAPS, MODES} = Physics;
     const ST = MAPS.lobby.stations;
-    let qr = null, url = '';
+    let qr = null, url = '', roomCode = null;
     const pops = [];                  // the dummy's floating words: BOOM!, 12 DMG, CRIT!
 
-    fetch('/info').then(r => r.json()).then(info => {
-        qr = info.qr;
-        url = info.main;
-    }).catch(() => {});
+    // the wall screen's QR code: the room's invite link (/join/HVX-492)
+    function setRoom(code, base) {
+        roomCode = code;
+        fetch(`${base || ''}/info${code ? `?room=${encodeURIComponent(code)}` : ''}`).then(r => r.json()).then(info => {
+            qr = info.qr;
+            url = info.invite || info.main;
+        }).catch(() => {});
+    }
 
     function rounded(ctx, x, y, w, h, r) {
         ctx.beginPath();
@@ -186,7 +190,12 @@ const Lobby = (() => {
             ctx.textAlign = 'center';
             ctx.font = '600 12px ui-monospace, monospace';
             ctx.fillStyle = '#94a3b8';
-            ctx.fillText(url.replace('http://', ''), qx + size / 2, qy + size + 28);
+            ctx.fillText(url.replace(/^https?:\/\//, ''), qx + size / 2, qy + size + 28);
+            if (roomCode) {
+                ctx.font = '800 18px ui-monospace, monospace';
+                ctx.fillStyle = '#facc15';
+                ctx.fillText(`ROOM ${roomCode}`, qx + size / 2, qy + size + 50);
+            }
         }
         // the desk
         ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
@@ -385,5 +394,5 @@ const Lobby = (() => {
 
     const state = {near: null, sel: null, ready: 0, max: 10, starting: null, version: null, goals: 0, record: null,
         board: []};
-    return {back, front, pop, drawPops, state};
+    return {back, front, pop, drawPops, state, setRoom};
 })();

@@ -85,6 +85,10 @@ app.use((req, res, next) => {          // the service worker and manifest must n
         res.set('Cache-Control', 'no-cache');
     next();
 });
+app.use(['/api', '/info', '/healthz'], (req, res, next) => {   // (the desktop app talks to the online relay)
+    res.set('Access-Control-Allow-Origin', '*');
+    next();
+});
 app.use(express.static(path.join(__dirname, 'public'), {maxAge: 0}));
 app.use('/shared', express.static(path.join(__dirname, 'shared'), {maxAge: 0}));
 app.get('/join/:code', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));

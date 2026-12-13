@@ -4,7 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f17">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stick Havoc">
+<meta name="format-detection" content="telephone=no">
 <title>Stick Havoc</title>
+<base href="/">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,6 +35,52 @@
   <button id="movesBtn" class="panel" title="Move list (Shift)">? <span class="txt">Moves</span> <kbd>Shift</kbd></button>
 </div>
 <div id="combo" class="hidden"></div>
+
+<!-- the room: its code (tap to copy the invite link), a QR code for phones, and the live signal dot -->
+<div id="roomBar">
+  <span id="signal" class="q-down" title="Connecting…"></span><span id="sigMs">…</span>
+  <button id="roomChip" class="panel hidden" title="Copy the invite link">🔗 <b id="roomCode"></b></button>
+  <button id="roomQrBtn" class="panel hidden" title="Show a QR code for phones">▦</button>
+  <button id="lSwitch" class="panel" title="Host or join another room">⇄</button>
+</div>
+<div id="roomQr" class="panel hidden" role="dialog" aria-label="Invite QR code">
+  <canvas id="roomQrCanvas" width="260" height="260"></canvas>
+  <div id="roomQrUrl" class="sub"></div>
+  <div class="sub">Scan to join · tap to close</div>
+</div>
+
+<!-- the launcher: host online, host on this Wi-Fi, or join by code -->
+<div id="launcher" class="hidden" role="dialog" aria-label="Play Stick Havoc">
+  <div class="card panel">
+    <h1>⚡ STICK HAVOC</h1>
+    <p class="sub">2-15 player party brawler</p>
+    <div class="choices">
+      <button id="lOnline" class="primary">🌐 Host Online Room<small>friends join from anywhere with a link</small></button>
+      <button id="lLan">📶 Host LAN Room<small>same Wi-Fi or hotspot, no internet needed</small></button>
+    </div>
+    <div class="join">
+      <input id="lCode" maxlength="7" placeholder="HVX-492" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             aria-label="Room code">
+      <select id="lWhere" aria-label="Where the room is"><option value="online">Online</option><option value="lan">This LAN</option></select>
+      <button id="lJoin" class="primary">Join by Code</button>
+    </div>
+    <div id="lRelayRow" class="relay"><span class="label">Online relay</span>
+      <input id="lRelay" placeholder="https://stick-havoc.onrender.com" autocomplete="off" spellcheck="false" aria-label="Online relay address"></div>
+    <p class="note" id="lNote"></p>
+  </div>
+</div>
+
+<!-- registry modes: the points race; Twist Card vote between rounds; bleacher drops; oracle streak -->
+<div id="points" class="panel hidden"></div>
+<div id="cardVote" class="panel hidden" role="dialog" aria-label="Twist Card vote">
+  <div class="q">🃏 Pick the next round's twist <span id="cvT" class="label"></span></div>
+  <div class="cards"><button id="cv0"></button><button id="cv1"></button><button id="cv2"></button></div>
+</div>
+<div id="bleacher" class="panel hidden">
+  <span id="bCd" class="label">Bleacher Drop</span>
+  <button id="bCrate" title="Drop a weapon crate">📦</button><button id="bPeel" title="Drop a banana peel">🍌</button>
+</div>
+<div id="oracle" class="panel hidden"></div>
 
 <!-- in a match -->
 <div id="info" class="panel hidden">
@@ -100,7 +155,7 @@
     <a href="https://github.com/MehulK-techie/fedora-workstation-config" target="_blank" rel="noopener noreferrer">🐧 Fedora Workstation<small>github.com/MehulK-techie/fedora-workstation-config</small></a>
   </div>
 </div>
-<div id="rotate"><div class="phone"></div><p>Turn your phone sideways</p></div>
+<div id="rotate"><div class="phone"></div><p>Turn your phone sideways for the best view</p><button id="rotateOk">Play upright anyway</button></div>
 
 <!-- the move list -->
 <div id="moves" class="panel hidden" role="dialog" aria-label="Move list">
@@ -191,6 +246,8 @@
 
 <div id="touch" class="hidden"></div>
 
+<script src="shared/codec.js"></script>
+<script src="shared/delta.js"></script>
 <script src="weapons.js"></script>
 <script src="physics.js"></script>
 <script src="keys.js"></script>
@@ -200,6 +257,10 @@
 <script src="touch.js"></script>
 <script src="spar.js"></script>
 <script src="lobby.js"></script>
+<script src="net.js"></script>
+<script src="launcher.js"></script>
+<script src="modes.js"></script>
 <script src="engine.js"></script>
+<script src="pwa.js"></script>
 </body>
 </html>

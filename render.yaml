@@ -1,0 +1,19 @@
+# Render Blueprint: New > Blueprint, pick this repo. The free plan sleeps when idle (the first visit wakes it in
+# ~30 s); the starter plan stays up. Render serves HTTPS, so the page connects with wss:// by itself.
+services:
+  - type: web
+    name: stick-havoc
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: HOST_MODE
+        value: online
+      - key: NODE_VERSION
+        value: "22"
+      # Optional: your permanent link, used in invite links and QR codes (otherwise taken from the request)
+      # - key: PUBLIC_URL
+      #   value: https://stick-havoc.onrender.com

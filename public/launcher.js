@@ -6,7 +6,16 @@ const Launcher = (() => {
     const $ = id => document.getElementById(id);
     const DEFAULT_RELAY_KEY = 'sh-relay';
     let cfg = {mode: 'lan', room: null}, onPick = null, current = null;
-    const desktop = !!(window.__TAURI__ || window.__TAURI_INTERNALS__);
+    // (the desktop app opens the page with ?desktop=1; kept for this tab so a reload still shows the launcher)
+    const desktop = (() => {
+        try {
+            if (new URLSearchParams(location.search).get('desktop') === '1')
+                sessionStorage.setItem('sh-desktop', '1');
+            return !!(window.__TAURI__ || window.__TAURI_INTERNALS__) || sessionStorage.getItem('sh-desktop') === '1';
+        } catch {
+            return false;
+        }
+    })();
 
     function relay() {
         try {
@@ -29,6 +38,7 @@ const Launcher = (() => {
         $('launcher').classList.remove('hidden');
         $('lLan').classList.toggle('hidden', !(desktop || cfg.mode === 'lan'));
         $('lRelay').value = relay();
+        $('lWhere').classList.toggle('hidden', !desktop);
         $('lRelayRow').classList.toggle('hidden', !desktop && cfg.mode === 'online');
         note(why);
         setTimeout(() => $('lCode').focus(), 50);

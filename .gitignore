@@ -3,3 +3,8 @@ node_modules/
 !public/*.png
 feedback.json
 feedback.*.json
+!public/icons/*.png
+!src-tauri/icons/*.png
+dist/
+src-tauri/target/
+src-tauri/binaries/

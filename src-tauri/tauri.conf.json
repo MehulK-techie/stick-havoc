@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Stick Havoc",
+  "version": "../package.json",
+  "identifier": "dev.mehulk.stickhavoc",
+  "build": {
+    "frontendDist": "splash"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "app", "appimage", "rpm", "deb"],
+    "category": "Game",
+    "shortDescription": "A 2-15 player stick-figure party brawler",
+    "longDescription": "Stick Havoc: host a room on your Wi-Fi or online, friends join from any phone or laptop browser with a link.",
+    "publisher": "MehulK-techie",
+    "copyright": "MIT License",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/node"],
+    "resources": {
+      "../server.js": "app/server.js",
+      "../package.json": "app/package.json",
+      "../server/": "app/server/",
+      "../shared/": "app/shared/",
+      "../public/": "app/public/",
+      "../dist/prod/node_modules/": "app/node_modules/"
+    },
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {"installMode": "currentUser"}
+    },
+    "linux": {
+      "rpm": {"release": "1"}
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACED_IN_CI_FROM_THE_TAURI_UPDATER_PUBKEY_SECRET",
+      "endpoints": ["https://github.com/MehulK-techie/stick-havoc/releases/latest/download/latest.json"],
+      "windows": {"installMode": "passive"}
+    }
+  }
+}

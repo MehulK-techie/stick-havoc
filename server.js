@@ -240,6 +240,18 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 // run by the desktop app: when it goes away (even if it crashes), so do we, so nothing is left running
 if (process.send)
     process.on('disconnect', () => shutdown('parent gone'));
+// (and, belt and braces, the desktop app's process id: if it's gone, even killed outright, so are we)
+const parentPid = Number(process.env.STICK_HAVOC_PARENT_PID) || 0;
+if (parentPid) {
+    setInterval(() => {
+        try {
+            process.kill(parentPid, 0);
+        } catch (e) {
+            if (e.code === 'ESRCH')
+                shutdown('parent gone');
+        }
+    }, 1500).unref();
+}
 if (process.env.STICK_HAVOC_PARENT_STDIN === '1') {
     process.stdin.on('end', () => shutdown('parent gone'));
     process.stdin.on('error', () => shutdown('parent gone'));

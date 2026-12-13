@@ -137,7 +137,7 @@ const Lobby = (() => {
         ctx.fillText('STICK HAVOC', sx + 26, sy + 46);
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`CREATED BY MEHUL  ·  ${state.version || 'v1.2.0-tournament'}  ·  MIT`, sx + 27, sy + 66);
+        ctx.fillText(`CREATED BY MEHUL  ·  ${state.version || 'v2.0.0'}  ·  MIT`, sx + 27, sy + 66);
         const pickName = (v, names) => v === 'random' ? 'Random' : v === 'shuffle' ? 'Banger Shuffle' : names[v] || '';
         const rows = [
             ['MODE', pickName(sel.mode, MODES), '#22d3ee'],

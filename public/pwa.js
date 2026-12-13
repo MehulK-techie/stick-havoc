@@ -3,7 +3,8 @@
 'use strict';
 (() => {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' ||
-        location.hostname === '127.0.0.1') && !(window.__TAURI__ || window.__TAURI_INTERNALS__))
+        location.hostname === '127.0.0.1') && !(window.__TAURI__ || window.__TAURI_INTERNALS__) &&
+        !/desktop=1/.test(location.search))
         navigator.serviceWorker.register('/sw.js').catch(() => { /* not available: fine */ });
     const stop = e => e.preventDefault();
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])      // (iOS Safari's pinch)

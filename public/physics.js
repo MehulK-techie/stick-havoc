@@ -34,8 +34,9 @@
     };
     const HAZARDS = {ice: 'Slippery Ice', anvil: 'Anvil Rain', lowgrav: 'Low Gravity', gloves: 'Giant Boxing Gloves'};
     const VOTE_PAIRS = [['ice', 'anvil'], ['lowgrav', 'gloves'], ['ice', 'gloves'], ['anvil', 'lowgrav']];
-    const MODES = {koth: 'King of the Hill', rumble: 'Royal Rumble', bomb: 'Bomb Tag', lava: 'Floor Is Lava',
-        team: 'Team Brawl', chrono: 'Chrono Shift'};
+    // (the names only: the server's registry, shared/modes/, is the source of truth and sends the full list)
+    const MODES = {koth: 'Winner Stays On', rumble: 'Last Stick Standing', bomb: 'Bomb Tag', lava: 'Floor Is Lava',
+        team: 'Team Brawl', chrono: 'Chrono Shift', crown: 'Crown Hunt', hill: 'King of the Hill', jugg: 'Juggernaut'};
     // Chrono Shift's clock: each phase's speed and length, and what comes next
     const CHRONO = {normal: {speed: 1, secs: 4, next: 'matrix'}, matrix: {speed: 0.45, secs: 6, next: 'hyper', gravity: 0.7},
         hyper: {speed: 1.45, secs: 6, next: 'normal'}};
@@ -359,6 +360,8 @@
         } else if (a.id !== undefined && raging(w, a)) {
             dmg = Math.round(dmg * 1.15);              // rage: everything hits 15 % harder
         }
+        if (w.golden && (Weapons.KINDS[kind] || PROJECTILES.includes(kind)))
+            dmg = 999;                                 // Twist: One-Hit Golden Weapons
         // the combo: more hits while they're still reeling from the last
         const chained = t.comboBy === a.id && w.time - (t.comboAt || -9) < 0.5;
         t.comboAt = w.time;
@@ -367,7 +370,7 @@
         t.comboBy = a.id;
         if (t.comboN >= 2)
             w.events.push({type: 'combo', by: a.id, on: t.id, n: t.comboN, dmg: t.comboDmg, crit: t.comboN >= 4});
-        const resist = t.kbResist || 1;                // (Overdrive: a little harder to knock about)
+        const resist = (t.kbResist || 1) * (w.kbMul || 1);   // (Overdrive: a little harder to knock about; presets scale it)
         t.vx = kx * gloves * resist;
         t.vy = ky * gloves * resist;
         if (t.vy < 0)
@@ -642,7 +645,7 @@
             // the sky train's slipstream: in the air you drift backwards
             const wind = !f.ground && MAPS[w.map] && MAPS[w.map].wind ? MAPS[w.map].wind : 0;
             const di = !f.ground && f.diT > 0;      // (off the lava: steer hard)
-            const target = dir * C.RUN * busy * (di ? 1.5 : 1) * (w.speedMul || 1) - wind;
+            const target = dir * C.RUN * busy * (di ? 1.5 : 1) * (w.speedMul || 1) * (f.slow || 1) - wind;
             const acc = f.ground ? (w.hazard === 'ice' ? C.ACC_ICE : C.ACC_GROUND) : C.ACC_AIR * (di ? 1.8 : 1);
             f.vx += Math.max(-acc * dt, Math.min(acc * dt, target - f.vx));
             if (dir && !f.atk)
@@ -1027,7 +1030,8 @@
         // the ceiling's repulsor field: nobody camps at the very top
         if (w.map !== 'lobby' && f.st !== 'ko' && f.y - 94 < 50)
             f.vy = Math.max(f.vy, 240);
-        const hard = (f.st === 'tumble' || f.st === 'hurt' || f.st === 'ko') && Math.abs(f.vx) > 520;
+        const hard = (f.st === 'tumble' || f.st === 'hurt' || f.st === 'ko') && Math.abs(f.vx) > 520 ||
+            (w.bouncy && f.st !== 'ko' && Math.abs(f.vx) > 300);   // (Twist: Bouncy Walls)
         // the arena's side walls: bumpers (asteroid), or a bounce after a hard hit
         if (f.x < 22 || f.x > W - 22) {
             const side = f.x < 22 ? 1 : -1;
@@ -1608,6 +1612,32 @@
             c.life -= dt;
         }
         w.crates = w.crates.filter(c => c.life > 0 && c.y < H + 100);
+        // banana peels (from the bleachers): fall to the first surface, then slip whoever runs over them
+        for (const b of w.peels || []) {
+            if (!b.landed) {
+                const below = surfaceBelow(w, b.x, b.y);
+                const ny = b.y + 420 * dt;
+                if (below && ny >= below.y) {
+                    b.y = below.y; b.landed = true;
+                } else {
+                    b.y = ny;
+                }
+            }
+            b.life -= dt;
+            if (!b.landed)
+                continue;
+            const f = live.find(o => o.ground && o.st !== 'ko' && !o.dummy && !o.ghost && Math.abs(o.vx) > 120 &&
+                Math.abs(o.x - b.x) < 24 && Math.abs(o.y - b.y) < 8);
+            if (f) {
+                f.st = 'tumble'; f.ground = false; f.vy = -420; f.vx = Math.sign(f.vx) * 380; f.spinV = 10 * Math.sign(f.vx);
+                f.stun = 0.5; f.atk = null;
+                b.life = 0;
+                w.events.push({type: 'slip', id: f.id, x: Math.round(b.x), y: Math.round(b.y)});
+                callout(w, f, 'SLIP!');
+            }
+        }
+        if (w.peels)
+            w.peels = w.peels.filter(b => b.life > 0 && b.y < H + 100);
         for (const f of live) {                       // walking over a crate picks it up
             if (!f.weapon && !f.dummy && f.st !== 'ko')
                 useItem(w, f, false);
@@ -1997,5 +2027,5 @@
     }
 
     return {W, H, C, COLORS, HATS, TRAILS, HAZARDS, VOTE_PAIRS, MODES, MAPS, ARENAS, IN, MOVES, stage, createWorld,
-        makeFighter, makeDummy, explode, knockOut, step, drawRig, mantlePath, HANG, GRIP, CHRONO, raging};
+        makeFighter, makeDummy, explode, knockOut, step, surfaceBelow, crateSpot, PROJECTILES, drawRig, mantlePath, HANG, GRIP, CHRONO, raging};
 });

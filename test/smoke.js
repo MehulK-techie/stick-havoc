@@ -168,7 +168,8 @@ async function brawl(fighters, ms) {
     check('the host at the console', a.near === 'console' && a.roster.host === a.id);
     a.send({t: 'console', do: 'mode'}); await sleep(150);
     check('Q cycles the mode', last.sel.mode === 'rumble');
-    for (let i = 0; i < 7; i++) a.send({t: 'console', do: 'mode'});   // round the eight modes, back to King of the Hill
+    const nModes = a.got.find(m => m.type === 'welcome').choices.mode.length;
+    for (let i = 0; i < nModes - 1; i++) a.send({t: 'console', do: 'mode'});   // round every mode, back to the first
     a.send({t: 'console', do: 'map'}); await sleep(150);
     check('Tab cycles the map', last.sel.mode === 'koth' && last.sel.map === 'reactor');
     // the match settings: the host sets them, everyone sees them, nobody else can
@@ -178,9 +179,14 @@ async function brawl(fighters, ms) {
     check('the host settings reach everyone', last.sel.target === 3 && last.sel.timer === 90);
     check('a non-host cannot change them', last.sel.weapons === true);
     a.send({t: 'settings', key: 'limit', value: 3}); await sleep(150);
-    const d = new WebSocket(`ws://127.0.0.1:${PORT}`);
+    const d = new WebSocket(`ws://127.0.0.1:${PORT}?spectate=0`);
     const full = await new Promise(r => { d.on('message', m => JSON.parse(m).type === 'full' && r(true)); setTimeout(() => r(false), 1500); });
-    check('the player limit turns a 4th player away', full);
+    check('the player limit turns a 4th player away (when they won\'t watch)', full);
+    const spec = new WebSocket(`ws://127.0.0.1:${PORT}`);
+    const watcher = await new Promise(r => { spec.on('message', m => { const x = JSON.parse(m); if (x.type === 'welcome') r(x); });
+        setTimeout(() => r(null), 1500); });
+    check('a 4th player over the limit joins as a spectator instead', watcher && watcher.spectator === true);
+    spec.close(); await sleep(200);
     a.send({t: 'settings', key: 'limit', value: 10}); await sleep(150);
     evs = [];
     a.send({t: 'console', do: 'start'});
@@ -212,10 +218,11 @@ async function brawl(fighters, ms) {
     check('the round clock runs', typeof last.tl === 'number' && last.tl <= 90);
     const firstMap = last.map;
     await until(() => last.ph === 'ko', 4000);              // the K.O. plays out, then the next round
-    await until(() => last.ph === 'countdown' || last.ph === 'fight', 6000);
+    await until(() => last.ph === 'countdown' || last.ph === 'fight', 9000);
     check('a series never replays the arena: round 2 is a different one', last.map !== firstMap && P.ARENAS.includes(last.map));
-    check('and round 2 brings a twist', await until(() => last.twist !== null, 2000) &&
-        ['SHUFFLING LAVA', 'VOLATILE CRATES', 'OVERCHARGE', 'PINBALL HAVOC'].includes(last.twist));
+    check('between rounds, the room voted on 3 Twist Cards', seen.has('cardVote') && seen.has('cardPicked'));
+    check('and round 2 brings that twist', await until(() => last.twist !== null, 2000) && last.card &&
+        evs.some(e => e.type === 'cardPicked' && e.key === last.card));
     check('the loser went to the back, the next one came in', last.act.includes(queued.id) && last.q.length === 1);
     // ---------------- the host's Bots setting, and a second fighter on one keyboard
     a.send({t: 'lobby'});

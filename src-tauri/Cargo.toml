@@ -1,0 +1,31 @@
+[package]
+name = "stick-havoc"
+version = "2.0.0"
+description = "Stick Havoc: a 2-15 player stick-figure party brawler"
+authors = ["Mehul (MehulK-techie)"]
+license = "MIT"
+repository = "https://github.com/MehulK-techie/stick-havoc"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "stick_havoc_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+tauri-plugin-dialog = "2"
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -29,11 +29,14 @@
         JUMP: 860, JUMP2: 780, FALL_MAX: 1500, HP: 100,
         DASH_V: 980, DASH_T: fr(10), DASH_CD: 0.5,    // 10 frames of invulnerability
         LEDGE_INV: 1.0, SPAWN_SHIELD: 2.5,
+        COYOTE: 0.1, JUMP_BUFFER: 0.1,                // forgiving jumps: after a ledge, before a landing
+        MAX_STEP_PX: 12,                              // continuous collision: no body moves further than this per sub-step
     };
     const HAZARDS = {ice: 'Slippery Ice', anvil: 'Anvil Rain', lowgrav: 'Low Gravity', gloves: 'Giant Boxing Gloves'};
     const VOTE_PAIRS = [['ice', 'anvil'], ['lowgrav', 'gloves'], ['ice', 'gloves'], ['anvil', 'lowgrav']];
-    const MODES = {koth: 'King of the Hill', rumble: 'Royal Rumble', bomb: 'Bomb Tag', lava: 'Floor Is Lava',
-        team: 'Team Brawl', chrono: 'Chrono Shift'};
+    // (the names only: the server's registry, shared/modes/, is the source of truth and sends the full list)
+    const MODES = {koth: 'Winner Stays On', rumble: 'Last Stick Standing', bomb: 'Bomb Tag', lava: 'Floor Is Lava',
+        team: 'Team Brawl', chrono: 'Chrono Shift', crown: 'Crown Hunt', hill: 'King of the Hill', jugg: 'Juggernaut'};
     // Chrono Shift's clock: each phase's speed and length, and what comes next
     const CHRONO = {normal: {speed: 1, secs: 4, next: 'matrix'}, matrix: {speed: 0.45, secs: 6, next: 'hyper', gravity: 0.7},
         hyper: {speed: 1.45, secs: 6, next: 'normal'}};
@@ -357,6 +360,8 @@
         } else if (a.id !== undefined && raging(w, a)) {
             dmg = Math.round(dmg * 1.15);              // rage: everything hits 15 % harder
         }
+        if (w.golden && (Weapons.KINDS[kind] || PROJECTILES.includes(kind)))
+            dmg = 999;                                 // Twist: One-Hit Golden Weapons
         // the combo: more hits while they're still reeling from the last
         const chained = t.comboBy === a.id && w.time - (t.comboAt || -9) < 0.5;
         t.comboAt = w.time;
@@ -365,7 +370,7 @@
         t.comboBy = a.id;
         if (t.comboN >= 2)
             w.events.push({type: 'combo', by: a.id, on: t.id, n: t.comboN, dmg: t.comboDmg, crit: t.comboN >= 4});
-        const resist = t.kbResist || 1;                // (Overdrive: a little harder to knock about)
+        const resist = (t.kbResist || 1) * (w.kbMul || 1);   // (Overdrive: a little harder to knock about; presets scale it)
         t.vx = kx * gloves * resist;
         t.vy = ky * gloves * resist;
         if (t.vy < 0)
@@ -539,8 +544,18 @@
         for (const f of moving)
             attacks(w, f, live, dt);
         slowmoCheck(w, live);
-        for (const f of moving)
-            move(w, f, dt);
+        for (const f of moving) {
+            // continuous collision: a fast body (a launch, a dive, a bumper) moves in sub-steps no longer than
+            // MAX_STEP_PX, so it can never pass through a floor, a pillar or a wall between two ticks
+            const dist = Math.max(Math.abs(f.vx), Math.abs(f.vy), f.dashT > 0 ? C.DASH_V : 0) * dt;
+            const n = Math.min(16, Math.max(1, Math.ceil(dist / C.MAX_STEP_PX)));
+            for (let i = 0; i < n && f.st !== 'gone'; i++) {
+                move(w, f, dt / n);
+                if (f.ledge || f.mantle)
+                    break;
+            }
+            f.coyote = f.ground ? C.COYOTE : Math.max(0, (f.coyote || 0) - dt);
+        }
         separate(w, live);
         platforms(w, live, dt);
         heat(w, live, dt);
@@ -630,27 +645,36 @@
             // the sky train's slipstream: in the air you drift backwards
             const wind = !f.ground && MAPS[w.map] && MAPS[w.map].wind ? MAPS[w.map].wind : 0;
             const di = !f.ground && f.diT > 0;      // (off the lava: steer hard)
-            const target = dir * C.RUN * busy * (di ? 1.5 : 1) * (w.speedMul || 1) - wind;
+            const target = dir * C.RUN * busy * (di ? 1.5 : 1) * (w.speedMul || 1) * (f.slow || 1) - wind;
             const acc = f.ground ? (w.hazard === 'ice' ? C.ACC_ICE : C.ACC_GROUND) : C.ACC_AIR * (di ? 1.8 : 1);
             f.vx += Math.max(-acc * dt, Math.min(acc * dt, target - f.vx));
             if (dir && !f.atk)
                 f.face = dir;
         }
         // jump, double jump, wall kick, drop through a ledge
-        if (pressed & IN.JUMP) {
+        // jump buffering: a jump pressed up to 100 ms before landing still happens on touchdown
+        f.jumpBuf = Math.max(0, (f.jumpBuf || 0) - dt);
+        const buffered = !(pressed & IN.JUMP) && f.jumpBuf > 0 && f.ground && !(k & IN.DOWN);
+        if (buffered)
+            f.jumpBuf = 0;
+        if ((pressed & IN.JUMP) || buffered) {
             const plat = f.ground && f.plat;
+            // coyote time: up to 100 ms after walking off a ledge, it's still a full ground jump
+            const coyote = !f.ground && f.coyote > 0 && f.jumps === 2 && f.vy >= 0;
             if ((k & IN.DOWN) && plat && plat.oneWay) {
                 f.drop = 0.25; f.ground = false; f.y += 2;
-            } else if (f.ground) {
-                f.vy = -C.JUMP; f.ground = false; f.jumps = 1;
+            } else if (f.ground || coyote) {
+                f.vy = -C.JUMP; f.ground = false; f.jumps = 1; f.coyote = 0;
                 w.events.push({type: 'jump', id: f.id});
             } else if (f.wallCd <= 0 && (f.x <= 30 || f.x >= W - 30)) {
                 const away = f.x <= 30 ? 1 : -1;
                 f.vx = away * 580; f.vy = -C.JUMP2; f.face = away; f.wallCd = 0.3;
                 w.events.push({type: 'walljump', id: f.id, x: Math.round(f.x), y: Math.round(f.y - 40)});
             } else if (f.jumps > 0) {
-                f.vy = -C.JUMP2; f.jumps--;
+                f.vy = -C.JUMP2; f.jumps--; f.coyote = 0;
                 w.events.push({type: 'jump', id: f.id, double: true});
+            } else {
+                f.jumpBuf = C.JUMP_BUFFER;             // nothing left to jump with: remember it for the landing
             }
         }
         // dash: 10 frames of invulnerability; it also cancels a punch's recovery
@@ -1006,7 +1030,8 @@
         // the ceiling's repulsor field: nobody camps at the very top
         if (w.map !== 'lobby' && f.st !== 'ko' && f.y - 94 < 50)
             f.vy = Math.max(f.vy, 240);
-        const hard = (f.st === 'tumble' || f.st === 'hurt' || f.st === 'ko') && Math.abs(f.vx) > 520;
+        const hard = (f.st === 'tumble' || f.st === 'hurt' || f.st === 'ko') && Math.abs(f.vx) > 520 ||
+            (w.bouncy && f.st !== 'ko' && Math.abs(f.vx) > 300);   // (Twist: Bouncy Walls)
         // the arena's side walls: bumpers (asteroid), or a bounce after a hard hit
         if (f.x < 22 || f.x > W - 22) {
             const side = f.x < 22 ? 1 : -1;
@@ -1521,30 +1546,65 @@
     }
 
     // supply crates: one parachutes onto a platform every 14-20 s (when weapons are on)
+    // the first surface straight below (x, y): a strict downward ray, so a crate always lands on what it falls onto
+    function surfaceBelow(w, x, y) {
+        let best = null;
+        for (const p of w.plats) {
+            if (p.alive && x >= p.x && x <= p.x + p.w && p.y >= y - 2 && (!best || p.y < best.y))
+                best = p;
+        }
+        return best;
+    }
+
+    // a drop spot: a ray from the sky must reach a wide, safe, flat top first (never a pillar, lava, a crumbling
+    // ledge or a belt), with a crate's width clear of that top's edges and of any pillar's side
+    function crateSpot(w) {
+        const tops = w.plats.filter(p => p.alive && !p.solid && p.heat !== 2 && !p.crumble && p.w >= 160);
+        for (let tries = 0; tries < 12 && tops.length; tries++) {
+            const p = tops[Math.floor(Math.random() * tops.length)];
+            const x = p.x + 48 + Math.random() * (p.w - 96);
+            if (surfaceBelow(w, x, -60) !== p)
+                continue;                                 // something else is in the way: try another column
+            if (w.plats.some(q => q.solid && q.alive && x + 26 > q.x && x - 26 < q.x + q.w && q.y < p.y + 4))
+                continue;                                 // too close to a pillar's side
+            return {x, p};
+        }
+        return null;
+    }
+
     function crates(w, live, dt) {
         if (w.weapons) {
             w.crateT -= dt;
             if (w.crateT <= 0 && w.crates.length < (w.crateEvery ? 5 : 3)) {
                 w.crateT = w.crateEvery || (14 + Math.random() * 6) / (w.crateRate || 1);   // (the sandbox, or a twist, speeds it up)
-                // flat ground only (never a pillar's side or top), lava excluded, 48 px in from each edge
-                const tops = w.plats.filter(p => p.alive && !p.solid && p.heat !== 2 && p.w >= 160);
-                const p = tops[Math.floor(Math.random() * tops.length)];
-                if (p) {
+                const spot = crateSpot(w);
+                if (spot) {
                     const kind = Math.random() < 0.12 ? 'rage' : Weapons.NAMES[Math.floor(Math.random() * Weapons.NAMES.length)];
-                    const x = p.x + 48 + Math.random() * (p.w - 96);
-                    w.crates.push({x, y: -60, kind, landed: false, life: 22});
-                    w.events.push({type: 'crate', x: Math.round(x)});
+                    w.crates.push({x: spot.x, y: -60, kind, landed: false, life: 22, vy: 150});
+                    // (the telegraph: where it will land, so the page can mark the spot under the parachute)
+                    w.events.push({type: 'crate', x: Math.round(spot.x), y: Math.round(spot.p.y), kind});
                 }
             }
         }
         for (const c of w.crates) {
-            const below = w.plats.find(p => p.alive && c.x >= p.x && c.x <= p.x + p.w && p.y >= c.y - 2);
+            if (c.landed && c.on && c.on.alive && c.on.px !== undefined && c.x >= c.on.px && c.x <= c.on.px + c.on.w) {
+                c.x += c.on.x - c.on.px;                  // carried along by a moving platform (up and down too)
+                c.y = c.on.y;
+            }
+            const below = surfaceBelow(w, c.x, c.y);
             if (!c.landed || !below || below.y > c.y + 2) {
                 c.landed = false;
-                const ny = c.y + 150 * dt;              // slow, under its parachute
+                c.vy = Math.min(150, (c.vy ?? 150) + 600 * dt);   // slow, under its parachute
+                const ny = c.y + c.vy * dt;
                 if (below && ny >= below.y) {
-                    c.y = below.y; c.landed = true;
-                    w.events.push({type: 'land', x: Math.round(c.x), y: Math.round(c.y)});
+                    c.y = below.y; c.landed = true; c.on = below;
+                    if (c.vy > 60) {
+                        c.vy = -c.vy * 0.3;                  // a small bounce on touchdown
+                        c.landed = false; c.y -= 1;
+                        w.events.push({type: 'land', x: Math.round(c.x), y: Math.round(c.y)});
+                    } else {
+                        c.vy = 0;
+                    }
                 } else {
                     c.y = ny;
                 }
@@ -1552,6 +1612,32 @@
             c.life -= dt;
         }
         w.crates = w.crates.filter(c => c.life > 0 && c.y < H + 100);
+        // banana peels (from the bleachers): fall to the first surface, then slip whoever runs over them
+        for (const b of w.peels || []) {
+            if (!b.landed) {
+                const below = surfaceBelow(w, b.x, b.y);
+                const ny = b.y + 420 * dt;
+                if (below && ny >= below.y) {
+                    b.y = below.y; b.landed = true;
+                } else {
+                    b.y = ny;
+                }
+            }
+            b.life -= dt;
+            if (!b.landed)
+                continue;
+            const f = live.find(o => o.ground && o.st !== 'ko' && !o.dummy && !o.ghost && Math.abs(o.vx) > 120 &&
+                Math.abs(o.x - b.x) < 24 && Math.abs(o.y - b.y) < 8);
+            if (f) {
+                f.st = 'tumble'; f.ground = false; f.vy = -420; f.vx = Math.sign(f.vx) * 380; f.spinV = 10 * Math.sign(f.vx);
+                f.stun = 0.5; f.atk = null;
+                b.life = 0;
+                w.events.push({type: 'slip', id: f.id, x: Math.round(b.x), y: Math.round(b.y)});
+                callout(w, f, 'SLIP!');
+            }
+        }
+        if (w.peels)
+            w.peels = w.peels.filter(b => b.life > 0 && b.y < H + 100);
         for (const f of live) {                       // walking over a crate picks it up
             if (!f.weapon && !f.dummy && f.st !== 'ko')
                 useItem(w, f, false);
@@ -1941,5 +2027,5 @@
     }
 
     return {W, H, C, COLORS, HATS, TRAILS, HAZARDS, VOTE_PAIRS, MODES, MAPS, ARENAS, IN, MOVES, stage, createWorld,
-        makeFighter, makeDummy, explode, knockOut, step, drawRig, mantlePath, HANG, GRIP, CHRONO, raging};
+        makeFighter, makeDummy, explode, knockOut, step, surfaceBelow, crateSpot, PROJECTILES, drawRig, mantlePath, HANG, GRIP, CHRONO, raging};
 });

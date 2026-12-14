@@ -197,8 +197,7 @@ const Hud = (() => {
 
     // ------------------------------------------------------------ the match panels
     function match(s, roster, myId) {
-        $('iMode').textContent = {koth: 'King of the Hill', rumble: 'Royal Rumble', bomb: 'Bomb Tag',
-            arcade: '1P Arcade', lava: 'Floor Is Lava', team: 'Team Brawl', chrono: 'Chrono Shift', spar: 'Practice'}[s.mode] || '';
+        $('iMode').textContent = Physics.MODES[s.mode] || {arcade: '1P Arcade', spar: 'Practice'}[s.mode] || '';
         $('iMap').textContent = Physics.MAPS[s.map] ? Physics.MAPS[s.map].name : '';
         $('iRound').textContent = s.spar ? `Bot: ${s.spar} · B switches · Esc leaves` :
             s.arcade ? `Stage ${s.arcade.stage} of ${s.arcade.of} · ${s.arcade.t}s` :
@@ -270,17 +269,20 @@ const Hud = (() => {
 
     // ------------------------------------------------------------ the match settings (host console)
     const LABELS = {
-        mode: ['Game mode', {koth: 'King of the Hill', rumble: 'Royal Rumble', bomb: 'Bomb Tag', lava: 'Floor Is Lava',
-            team: 'Team Brawl', chrono: 'Chrono Shift', random: 'Random', shuffle: 'Banger Shuffle'}],
+        mode: ['Game mode', Object.assign({}, Physics.MODES, {random: 'Random', shuffle: 'Banger Shuffle'})],
         target: ['Series', {3: 'First to 3', 5: 'First to 5', 7: 'First to 7'}],
         timer: ['Round timer', {45: '45 s', 60: '60 s', 90: '90 s', 0: '∞'}],
         weapons: ['Weapons', {true: 'On', false: 'Off'}],
         limit: ['Player limit', null],
         map: ['Map', null],
         surprise: ['Surprises', {true: 'On', false: 'Off'}],
+        cards: ['Twist Cards', {true: 'On', false: 'Off'}],
+        hazards: ['Crowd hazards', {true: 'On', false: 'Off'}],
+        preset: ['Preset', {family: '🛋️ Family Chill', squad: '⚔️ Squad Brawl', competitive: '🎯 Competitive'}],
     };
     // the host's dock, in three groups
-    const GROUPS = [['Arena', ['mode', 'map', 'target']], ['Rules', ['timer', 'weapons', 'limit', 'surprise']]];
+    const GROUPS = [['Preset', ['preset']], ['Arena', ['mode', 'map', 'target']],
+        ['Rules', ['timer', 'weapons', 'limit', 'surprise', 'cards', 'hazards']]];
     let choices = null, settingsHost = false, settingsSel = null, settingsAlone = false;
     const isAlone = isHost => !!(isHost && typeof Lobby !== 'undefined' && Lobby.state.ready === 1);
 

@@ -1,17 +1,32 @@
-# Stick Havoc: Tournament Edition
+# Stick Havoc
 
 **Created by Mehul** · [github.com/MehulK-techie/stick-havoc](https://github.com/MehulK-techie/stick-havoc) ·
-v1.2.0-tournament · MIT License
+v2.0.0 · MIT License
 
 Built as a zero-dependency LAN entertainment module for the
 [Fedora Workstation Config](https://github.com/MehulK-techie/fedora-workstation-config) ecosystem
 (🐧 MK Linux Workstation). The lobby's creator badge links both repos.
 
-An offline LAN stick-figure brawler for 2 to 15 players. One computer hosts;
-everyone else plays in a browser (Chrome, Firefox, Safari, Edge; Windows,
-macOS, Linux, Android, iOS). No internet, no installs on the players' side.
+A stick-figure party brawler for 2 to 15 players (plus spectators). Play on
+one Wi-Fi with no internet at all, or online with friends anywhere through a
+room code and an invite link. Everyone else plays in a browser (Chrome,
+Firefox, Safari, Edge; Windows, macOS, Linux, Android, iOS): open the link,
+tap, play. Nothing to install on the players' side, and the page can be added
+to a phone's home screen as an app.
 
-## Host a game
+## Three ways to play
+
+| | How | Who can join |
+|---|---|---|
+| **Desktop app** | Install from [Releases](https://github.com/MehulK-techie/stick-havoc/releases) (Windows `.exe`/`.msi`, macOS `.dmg`, Linux `.AppImage`/`.rpm`/`.deb`) and double-click. Pick **Host LAN Room**, **Host Online Room** or **Join by Code**. It updates itself. | Anyone on your Wi-Fi, or anyone online through your relay |
+| **LAN host (Node)** | `npm start` (below). No internet needed. | Anyone on the same Wi-Fi or hotspot |
+| **Online relay** | Deploy once to Render or Fly.io (below), then share `https://your-app/join/HVX-492`. | Anyone, anywhere |
+
+Every room has a 6-character code like `HVX-492`. The chip at the top of the
+screen shows it: tap it to copy the invite link (`…/join/HVX-492`), or tap ▦
+for a QR code a phone can scan. The lobby's wall screen shows the same QR code.
+
+## Host a game on your Wi-Fi
 
 The easy way: double-click **`run.sh`** (Linux, macOS) or **`run.bat`**
 (Windows). It checks for Node.js 18+, installs what's missing the first time,
@@ -28,6 +43,33 @@ The terminal prints the address to join (`http://192.168.x.x:3000`) and a QR
 code; the lobby's wall screen shows them too. Everyone must be on the same
 Wi-Fi or phone hotspot. If nobody can connect, the host's firewall is
 blocking the port: on Fedora, `sudo firewall-cmd --add-port=3000/tcp`.
+
+## Host online (a permanent link for friends and family)
+
+The same server runs as an online relay with `HOST_MODE=online` (switched on
+by itself on Render and Fly.io). Online, the home page shows **Host Online
+Room** and **Join by Code**; each room is separate, up to 15 fighters and 10
+spectators, and an empty room closes after 10 minutes.
+
+- **Render**: New → Blueprint → pick this repo. [`render.yaml`](render.yaml)
+  sets everything up. The free plan sleeps when idle (the first visit wakes it
+  in about 30 s).
+- **Fly.io**: `fly launch --copy-config --no-deploy`, then `fly deploy`
+  ([`fly.toml`](fly.toml), [`Dockerfile`](Dockerfile)). Keep one machine:
+  rooms live in its memory.
+- **Any Docker host**: `docker build -t stick-havoc . && docker run -p 8080:8080 stick-havoc`.
+
+HTTPS hosts get `wss://` automatically. Set `PUBLIC_URL` if invite links
+should use a custom domain. To let the desktop app host online rooms, paste
+your relay's address into the launcher's **Online relay** box once.
+
+| Setting | Default | |
+|---|---|---|
+| `PORT` | 3000 (8080 in Docker) | |
+| `HOST_MODE` | `lan` (`online` on Render/Fly) | `online`: rooms by code, no default room |
+| `PUBLIC_URL` | from the request | base of invite links and QR codes |
+| `RECONNECT_GRACE` | 30 | seconds a dropped player's stickman waits for them |
+| `MAX_ROOMS`, `ROOM_IDLE_MIN` | 300, 10 | |
 
 ### Updating
 
@@ -85,7 +127,7 @@ has joined (their names over their heads). Three stations:
   room's settings, `PLAYERS READY` (up to 15) and the join QR. The room host (a lit
   `👑 ROOM HOST` badge and a gold ring at their feet; the first to join, and
   if they leave the next one, with a notice to everyone) presses `E` here for
-  the **match settings**: game mode (King of the Hill, Royal Rumble, Bomb Tag,
+  the **match settings**: a preset, the game mode (Winner Stays On, Last Stick Standing, Crown Hunt, King of the Hill, Juggernaut, Bomb Tag,
   Floor Is Lava, Team Brawl, Chrono Shift, Random, or **Banger Shuffle**: one
   setting that deals a fresh mode and map together every round, weighted,
   never the last round's mode or map again and never a pairing from the
@@ -270,7 +312,7 @@ nearest opponent close by, as in Tekken.
 - **The knockout.** Only the K.O. that decides it gets the cinematic: the
   last one standing (or the last team), and in a match only the blow that
   wins it (in the arcade, every stage's). Any other K.O. (one of several
-  in a Royal Rumble, or a round that doesn't settle the match) is a 50 ms
+  in a Last Stick Standing round, or a round that doesn't settle the match) is a 50 ms
   freeze for the two fighters involved, a burst and a floating `K.O.`,
   and everyone else fights on at full speed. With more than two fighters
   on the stage, ordinary hit-stop is local the same way, so nobody's fight
@@ -287,8 +329,11 @@ nearest opponent close by, as in Tekken.
 
 | Mode | |
 |---|---|
-| **King of the Hill** | Two fight, the rest queue (and vote on hazards, and send emojis). The loser goes to the back; the next comes in with a 2.5 s shield. First to 5 wins takes the match. Alone, you spar with a training bot. |
-| **Royal Rumble** | Everyone at once; last one standing wins the round. |
+| **Winner Stays On** | Two fight, the rest queue (and vote on hazards, and send emojis). The loser goes to the back; the next comes in with a 2.5 s shield. First to 5 wins takes the match. Alone, you spar with a training bot. |
+| **Last Stick Standing** | Everyone at once; last one standing wins the round. |
+| **Crown Hunt** | A glowing crown: grab it and hold it for 1 point a second (first to 25). The carrier is marked and a step slower; any hit knocks it loose. Nobody loses health; fall off and you're back in 2 s. |
+| **King of the Hill** | A capture zone that moves to a new platform every 15 s (it flashes a 3 s warning). Stand in it alone to score (first to 20); share it and it's contested. |
+| **Juggernaut** | One player becomes a giant armoured boss (more health the more players there are, half the knockback); everyone else teams up against them. The role rotates every round. |
 | **Team Brawl** | Red against Blue: everyone is dealt onto a side (again when the line-up changes), with the team's colour on their glow, name and health bar. No friendly fire (punches, throws, shots and bombs pass through teammates). The last side standing takes the round, and every member scores. If the sides are uneven (3 v 2, 2 v 1), the smaller one gets **Overdrive**: a gold aura, +30 % max health for each teammate it's short, a Rage meter that fills 25 % faster and 15 % less knockback. The winning squad stands on the podium together (`VICTORY: BLUE SQUAD — MK // FRIEND2`), figures pumping in step. |
 | **Chrono Shift** | Everyone at once, while the stage's clock shifts: normal (4 s), then the matrix (6 s at 0.45x, with floaty jumps), then hyper drive (6 s at 1.45x), and round again, each announced (`⚡ CHRONO SHIFT: HYPER DRIVE!`). |
 | **Floor Is Lava** | Everyone at once; every 30 s (3 s warning) every platform glows hot for 8 s: touch it and you're thrown up and burned. Stay up: double jumps, wall kicks, and landing a hit in the air gives your jump and air dash back. |
@@ -306,16 +351,101 @@ nearest opponent close by, as in Tekken.
 | **Cyber Sky Train** | The roof of a speeding train: in the air the slipstream drags you backwards, and every 15 s (a flashing signal first) a tunnel mouth sweeps the roof at head height: guard (duck) under it or be knocked off. |
 | **The Colosseum** | Flat and fair, with a stone pillar each side to bounce people off. Each pillar breaks after three bounces (and is rebuilt after 14 s). |
 
-In King of the Hill and Royal Rumble the crowd votes every 45 s on a hazard
-for the next 15 s: Slippery Ice, Anvil Rain, Low Gravity or Giant Boxing
-Gloves. When a match ends, everyone goes back to the lobby; the host can
+In the elimination modes the crowd votes every 45 s on a hazard for the next
+15 s: Slippery Ice, Anvil Rain, Low Gravity or Giant Boxing Gloves (the host
+can turn this off).
+
+### Twist Cards, presets and the bleachers
+
+- **Twist Cards**: between rounds, everyone (spectators too) gets 5 seconds
+  to vote on one of three cards for the next round: Crate Rain, Low Gravity,
+  One-Hit Golden Weapons, Bouncy Walls, Speed Boost, Shrinking Storm or
+  Mystery Loadout. Tap a card, or press 1, 2, 3.
+- **Host presets** (top of the match settings): **Family Chill** (gentler
+  knockback, lots of crates, Twist Cards on), **Squad Brawl** (the balanced
+  default) and **Competitive** (no weapons, hazards or twists).
+- **Knocked out, or watching?** Call the winner of the last two (right calls
+  in a row earn an 🔮 Oracle streak badge), and use **Bleacher Drop** every
+  12 s to throw a crate or a banana peel onto the arena.
+- A room that's full lets newcomers in as spectators. When a match ends, everyone goes back to the lobby; the host can
 also end it early (Back to lobby).
+
+## Netcode: built for bad college Wi-Fi
+
+- The server simulates every room at a fixed **60 Hz** (the same step every
+  time) and sends snapshots at 30 Hz. Fast bodies move in sub-steps of at most
+  12 px, so a launch can never pass through a floor, pillar or wall.
+- Snapshots go to the page as **binary deltas**: a keyframe, then only the
+  fields that changed, quantized to 0.1 px. In a 9-fighter match that is
+  about 2.5-3 KB/s per player instead of about 45 KB/s of JSON (94% less;
+  `test/netcode.js` measures it). A phone whose connection is backed up is
+  skipped and resynced with a fresh keyframe instead of falling further behind.
+- Other players are drawn 60-120 ms in the past, adapting to how jittery the
+  connection is, and extrapolated briefly if a packet is late, so 100-250 ms
+  spikes look smooth. Your own fighter is drawn from the newest snapshot,
+  predicted forward by half your ping and eased into place.
+- **Silent reconnection**: each browser keeps a player token
+  (`mk_player_token`). If the Wi-Fi drops or a phone locks, the page
+  reconnects by itself and you're the same stickman with the same score
+  (for up to 30 s). The dot at the top shows the connection: green, amber,
+  red; hover or look beside it for the ping.
+- The server pings every socket and drops ones that stopped answering, so
+  vanished phones don't pile up.
+
+## The desktop app
+
+`src-tauri/` is a Tauri v2 app. It bundles the server and a Node runtime:
+on launch it starts the server on a free port (3000 if it's free), shows the
+game, and stops the server when you quit. The server also watches the app's
+process, so it never outlives it, even if the app is killed.
+
+```sh
+npm run desktop:dev      # run it from source (needs Rust and the Tauri prerequisites)
+npm run desktop:build    # build installers for this computer
+```
+
+**Releases and auto-updates.** Push a tag (`git tag v2.0.0 && git push --tags`)
+and [`.github/workflows/release.yml`](.github/workflows/release.yml) builds
+Windows, macOS and Linux installers into a draft GitHub Release with a signed
+`latest.json`; installed apps check it on start and offer the update. One-time
+setup:
+
+1. `npx tauri signer generate -w ~/.tauri/stick-havoc.key` (keep the private key safe: never commit it).
+2. In the repo's **Settings → Secrets and variables → Actions**, add
+   `TAURI_SIGNING_PRIVATE_KEY` (the private key file's contents),
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and `TAURI_UPDATER_PUBKEY` (the `.pub` file's contents).
+3. Publish the draft release when the builds finish.
+
+macOS builds are unsigned until Apple signing secrets are added, so the
+first launch needs right-click → Open.
+
+## Adding content
+
+Modes, Twist Cards, maps and weapons are declarative registries, so new
+content is one file:
+
+| To add | Put | Shape |
+|---|---|---|
+| A game mode | a file in `shared/modes/` | `{key, name, blurb, goal?, respawn?, noDamage?, teams?, setup(ctx), tick(ctx, dt), hit(ctx, e), state(ctx)}` (see `crown.js`) |
+| A Twist Card | a file in `shared/twists/` | `{key, name, icon, blurb, apply(world), tick?(world, dt)}` |
+| A host preset | an entry in `shared/presets.js` | room settings plus world multipliers |
+| A map | an entry in `MAPS` and `ARENAS` in `public/physics.js` | platforms, spawns, hazards (re-exported by `shared/maps/`) |
+| A weapon | an entry in `KINDS` in `public/weapons.js` | frame data or a shot, and its drawing |
+
+The server loads the registry folders when it starts; the page gets the names
+from the server. Physics constants live in one place (`public/physics.js`),
+shared by the server and the page.
 
 ## How it's built
 
 | File | Does |
 |---|---|
-| `server.js` | Express serves `public/`; a `ws` hub runs the game at 30 ticks a second (the only authority: browsers send keys) and sends every browser a snapshot each tick. The lobby and its stations, matches and rounds, the queue, Bomb Tag, the vote, the training bot, the 1P arcade and sandbox; Random and Banger Shuffle are settled here. Binds `0.0.0.0:3000`, prints the LAN addresses and a QR code. |
+| `server.js` | The room manager: Express (the page, `/join/CODE`, `/api/rooms`, `/info`, `/healthz`), the WebSocket hub, heartbeats, the fixed 60 Hz clock, LAN or online mode, clean shutdown. |
+| `server/room.js` | One room: its lobby and stations, matches and rounds, the queue, Bomb Tag, the votes and Twist Cards, registry modes, bots, the 1P arcade and sandbox, reconnection, spectators, and the binary delta snapshots. |
+| `server/codes.js`, `server/feedback.js` | Room codes; the feedback box. |
+| `shared/` | The wire codec and deltas (used by server and page), and the content registries: `modes/`, `twists/`, `presets.js`, `maps/`, `weapons/`. |
+| `public/net.js`, `public/launcher.js`, `public/modes.js`, `public/pwa.js` | The connection (tokens, reconnect, ping); the launcher and room chip; the mode/Twist Card/bleacher HUD; the installable app and gesture lock. |
+| `src-tauri/` | The desktop app. |
 | `public/physics.js` | The simulation, shared with the browser: the maps, movement, platforms (one-way, crumbling, solid pillars), the moves and their frame data, juggles, wall bounces, ledges (the grip, the mantle, the hop kick), landing clamps, hit-stop, the climax clash, crates, the reactor beam, bumpers, explosions; and the stick-figure rig with its headgear. |
 | `public/engine.js` | The browser: draws at 60 fps, interpolating between snapshots; the camera; particles, trails, ribbons, banners; keyboard, mouse and touch input. |
 | `public/lobby.js` | The lobby room and its stations, the console's wall screen, the dummy's damage pops. |
@@ -331,6 +461,6 @@ Nothing is loaded from the internet: the QR code is made by the server.
 ## Tests
 
 ```sh
-npm test                    # the simulation, the key bindings, then a whole session over WebSockets
+npm test                    # the simulation, the key bindings, a whole session, then rooms/reconnects/bandwidth (test/netcode.js)
 node test/shot.js OUT_DIR   # screenshots in headless Firefox, driven with real key presses
 ```

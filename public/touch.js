@@ -5,16 +5,21 @@
 const Touch = (() => {
     const IN = Physics.IN;
     // the right thumb: [label, small text, bit, size, right, bottom]; null bit = the E action
+    // every button is at least 56 px across, with 14+ px between neighbours, measured from the safe area
     const BUTTONS = [
-        ['J', 'PUNCH', IN.LIGHT, 78, 104, 34],
-        ['K', 'LAUNCH', IN.HEAVY, 60, 120, 128],
-        ['L', 'DASH', IN.DASH, 58, 24, 74],
-        ['W', 'JUMP', IN.JUMP, 58, 40, 158],
+        ['👊', 'ATTACK', IN.LIGHT, 84, 110, 26],
+        ['⤒', 'JUMP', IN.JUMP, 66, 24, 100],
+        ['⇥', 'DASH', IN.DASH, 60, 30, 18],
+        ['⤴', 'LAUNCH', IN.HEAVY, 60, 128, 128],
+        ['✋', 'THROW', null, 56, 214, 30],          // (pick up a crate's weapon; with one in hand, throw it)
+        ['🤼', 'GRAB', IN.GRAB, 56, 206, 100],
+        ['🔥', 'RAGE', IN.RAGE, 60, 210, 170],        // (glows when the Rage Art is ready)
     ];
-    // E and G sit well left of the thumb's arc (60+ px from J), so they're never hit by accident
-    const PILLS = [['E', null, 52, 252, 34], ['G', IN.GRAB, 52, 252, 80],
-        ['RAGE', IN.LIGHT | IN.HEAVY, 64, 246, 126]];   // (J + K at once: the Rage Art, under 25 %)
-    let api = null, stickBits = 0;
+    let api = null, stickBits = 0, rageBtn = null;
+    let fixedPad = false;
+    try {
+        fixedPad = localStorage.getItem('sh-fixedpad') === '1';
+    } catch { /* private window */ }
 
     function buzz(ms = 15) {
         try {
@@ -26,14 +31,18 @@ const Touch = (() => {
     function button(root, label, sub, bit, w, h, right, bottom, pill) {
         const b = document.createElement('button');
         b.className = 'btn' + (pill ? ' pill' : '');
-        Object.assign(b.style, {width: `${w}px`, height: `${h}px`, right: `${right}px`, bottom: `${bottom}px`,
-            fontSize: `${Math.round(h * 0.34)}px`});
+        Object.assign(b.style, {width: `${w}px`, height: `${h}px`, right: `calc(${right}px + var(--sr))`,
+            bottom: `calc(${bottom}px + var(--sb))`, fontSize: `${Math.round(h * 0.34)}px`});
         b.innerHTML = sub ? `${label}<small>${sub}</small>` : label;
         const down = e => {
             e.preventDefault();
             b.setPointerCapture?.(e.pointerId);
             b.classList.add('down');
-            buzz();
+            const r = document.createElement('i');            // a press ripple
+            r.className = 'ripple';
+            b.appendChild(r);
+            setTimeout(() => r.remove(), 420);
+            buzz(bit === IN.RAGE ? 40 : 12);
             if (bit === null)
                 api.use();
             else
@@ -50,6 +59,7 @@ const Touch = (() => {
         b.addEventListener('pointercancel', up);
         b.addEventListener('lostpointercapture', up);
         root.appendChild(b);
+        return b;
     }
 
     // the joystick appears where the left thumb lands
@@ -64,7 +74,29 @@ const Touch = (() => {
         const hint = document.createElement('div');
         hint.className = 'hint';
         hint.textContent = 'Move: drag here';
-        zone.append(base, hint);
+        const mode = document.createElement('button');      // floating stick, or a fixed pad in the corner
+        mode.className = 'padmode';
+        const label = () => { mode.textContent = fixedPad ? '🕹 Fixed pad' : '🕹 Floating stick'; };
+        label();
+        mode.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+            e.preventDefault();
+            fixedPad = !fixedPad;
+            try { localStorage.setItem('sh-fixedpad', fixedPad ? '1' : '0'); } catch { /* private */ }
+            label();
+            home();
+        });
+        zone.append(base, hint, mode);
+        const home = () => {                                  // the fixed pad sits here, always shown
+            if (!fixedPad) {
+                base.style.display = 'none';
+                return;
+            }
+            const r = zone.getBoundingClientRect();
+            Object.assign(base.style, {display: 'block', left: '110px', top: `${r.height - 100}px`});
+        };
+        setTimeout(home, 0);
+        window.addEventListener('resize', home);
         root.appendChild(zone);
         let id = null, ox = 0, oy = 0;
         const set = bits => {
@@ -81,8 +113,13 @@ const Touch = (() => {
             id = e.pointerId;
             zone.setPointerCapture?.(id);
             const r = zone.getBoundingClientRect();
-            ox = e.clientX; oy = e.clientY;
-            Object.assign(base.style, {display: 'block', left: `${ox - r.left}px`, top: `${oy - r.top}px`});
+            if (fixedPad) {                                   // (the pad stays put: measure from its centre)
+                const br = base.getBoundingClientRect();
+                ox = br.left + br.width / 2; oy = br.top + br.height / 2;
+            } else {
+                ox = e.clientX; oy = e.clientY;
+                Object.assign(base.style, {display: 'block', left: `${ox - r.left}px`, top: `${oy - r.top}px`});
+            }
             knob.style.transform = '';
             hint.style.display = 'none';
         });
@@ -106,7 +143,9 @@ const Touch = (() => {
             if (e.pointerId !== id)
                 return;
             id = null;
-            base.style.display = 'none';
+            knob.style.transform = '';
+            if (!fixedPad)
+                base.style.display = 'none';
             set(0);
         };
         zone.addEventListener('pointerup', end);
@@ -118,11 +157,17 @@ const Touch = (() => {
         const root = document.getElementById('touch');
         root.textContent = '';
         stick(root);
-        for (const [label, sub, bit, size, right, bottom] of BUTTONS)
-            button(root, label, sub, bit, size, size, right, bottom);
-        for (const [label, bit, w, right, bottom] of PILLS)
-            button(root, label, null, bit, w, 34, right, bottom, true);
+        for (const [label, sub, bit, size, right, bottom] of BUTTONS) {
+            const b = button(root, label, sub, bit, size, size, right, bottom);
+            if (bit === IN.RAGE)
+                rageBtn = b;
+        }
     }
 
-    return {init, buzz};
+    function setRage(ready) {
+        if (rageBtn)
+            rageBtn.classList.toggle('ready', !!ready);
+    }
+
+    return {init, buzz, setRage, BUTTONS};
 })();

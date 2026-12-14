@@ -1,11 +1,16 @@
 {
   "name": "stick-havoc",
-  "version": "1.2.0-tournament",
-  "description": "Stick Havoc: Tournament Edition. Offline LAN stick-figure brawler for 2-10 players in any browser.",
+  "version": "2.0.0",
+  "description": "Stick Havoc: a 2-15 player stick-figure party brawler. LAN or online rooms, any browser, plus a desktop app.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/physics.js && node test/keys.js && node test/page.js && node test/smoke.js"
+    "test": "node test/physics.js && node test/keys.js && node test/page.js && node test/smoke.js && node test/netcode.js",
+    "online": "HOST_MODE=online node server.js",
+    "desktop:prepare": "node scripts/prepare-desktop.js",
+    "desktop:dev": "node scripts/prepare-desktop.js && tauri dev",
+    "desktop:build": "node scripts/prepare-desktop.js && tauri build",
+    "tauri": "tauri"
   },
   "license": "MIT",
   "engines": {
@@ -20,5 +25,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/MehulK-techie/stick-havoc"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

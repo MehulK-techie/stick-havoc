@@ -35,24 +35,39 @@
     const params = new URLSearchParams(location.search);
 
     // ------------------------------------------------------------ network
-    function connect() {
-        ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-        ws.onmessage = e => {
-            let m;
-            try {
-                m = JSON.parse(e.data);
-            } catch {
-                return;
-            }
-            if (m.type === 's') {
-                if (!sparring)
-                    onSnapshot(m);
-                else if (m.scene !== 'lobby' || m.starting !== null || m.ev.some(e => e.type === 'starting'))
-                    endSpar(true);              // the host is starting a match: everyone in, now
-                else
-                    Object.assign(Lobby.state, {sel: m.sel, ready: m.ready, starting: m.starting});
-            }
-            else if (m.type === 'roster') {
+    let mySpectator = false, dropCdUntil = 0;
+    function connect(opts) {
+        Net.start({snapshot: onServerSnapshot, message: onMessage, status: onNetStatus}, opts);
+    }
+
+    function onServerSnapshot(m) {
+        if (!sparring)
+            onSnapshot(m);
+        else if (m.scene !== 'lobby' || m.starting !== null || m.ev.some(e => e.type === 'starting'))
+            endSpar(true);              // the host is starting a match: everyone in, now
+        else
+            Object.assign(Lobby.state, {sel: m.sel, ready: m.ready, starting: m.starting});
+    }
+
+    // the connection's state: silent for a short drop (it reconnects by itself), a note for a long one
+    let downNoted = false;
+    function onNetStatus(st, ms) {
+        if (st === 'open') {
+            if (downNoted)
+                Hud.toast('Reconnected: you are back in', 2500);
+            downNoted = false;
+        } else if (st === 'down' && ms > 3000 && !downNoted) {
+            downNoted = true;
+            Hud.toast('Connection lost: reconnecting…', 8000);
+        } else if (st === 'noRoom') {
+            Launcher.open('That room code does not exist (or the room closed). Start a new one or check the code.');
+        } else if (st === 'full') {
+            Hud.toast('The room is full', 6000);
+        }
+    }
+
+    function onMessage(m) {
+            if (m.type === 'roster') {
                 roster = new Map(m.list.map(p => [p.id, p]));
                 hostId = m.host;
                 Hud.setRoster(roster, myId);
@@ -70,6 +85,13 @@
                 }
             } else if (m.type === 'welcome') {
                 myId = m.id;
+                mySpectator = !!m.spectator;
+                Object.assign(Physics.MODES, m.modes || {});
+                Launcher.joined(m.room);
+                if (m.room && /^\/join\//.test(location.pathname) === false && Net.room())
+                    history.replaceState(null, '', `/join/${m.room}${location.search}`);
+                if (mySpectator)
+                    Hud.toast('The room is full: you are watching from the bleachers', 5000);
                 colors = m.colors;
                 Hud.setOptions({colors: m.colors, hats: m.hats, trails: m.trails});
                 choices = m.choices;
@@ -94,21 +116,18 @@
                 Hud.toast(`That colour is ${m.by}'s: pick a free one`);
             } else if (m.type === 'full') {
                 Hud.toast('The room is full', 6000);
+            } else if (m.type === 'dropCd') {
+                dropCdUntil = performance.now() + m.t * 1000;
             }
-        };
-        ws.onclose = () => {
-            Hud.toast('Disconnected: is the host still running? Retrying…');
-            setTimeout(connect, 1500);
-        };
     }
 
     function sendMsg(m) {
         if (sparring && m.t === 'lobby')
             return endSpar(false);              // "Back to lobby" while practising: stop practising
-        if (ws && ws.readyState === 1)
-            ws.send(JSON.stringify(m));
+        Net.send(m);
     }
     Hud.init(sendMsg);
+    Modes.init(sendMsg, {banner: (t, c, d, z) => banner(t, c, d, z), sfx: k => Sfx.play(k)});
     document.getElementById('localBtn').addEventListener('click', () => sendMsg({t: 'local', on: !localOn}));
 
     // your look from last time (or ?name=), sent as soon as you arrive
@@ -171,6 +190,8 @@
         }
         for (const ev of s.ev)
             onEvent(ev);
+        Modes.update(s, {roster, myId, out: outIds.includes(myId) || mySpectator, spectator: mySpectator,
+            dropReady: performance.now() >= dropCdUntil, dropLeft: Math.max(0, (dropCdUntil - performance.now()) / 1000)});
         phases(s);
     }
 
@@ -738,12 +759,18 @@
     }
 
     // ------------------------------------------------------------ interpolation
-    const RENDER_DELAY = 70;            // ms behind the newest snapshot: always two to blend between
+    // other players are drawn a little in the past (60-120 ms, adapting to the Wi-Fi's jitter) so there are always
+    // two snapshots to blend; if the buffer runs dry they're extrapolated for up to 100 ms instead of freezing.
+    // Your own fighter is drawn from the newest snapshot, predicted forward by half your ping and eased into
+    // place when the server disagrees (no rubber-banding on a 100-250 ms spike).
+    let renderDelay = 80;
+    const mine = {x: null, y: null};
 
     function view() {
         if (!snaps.length)
             return null;
-        const t = performance.now() - RENDER_DELAY;
+        renderDelay += (Net.renderDelay() - renderDelay) * 0.05;
+        const now = performance.now(), t = now - renderDelay;
         let a = snaps[0], b = snaps[snaps.length - 1];
         for (let i = 0; i < snaps.length - 1; i++) {
             if (snaps[i].at <= t && snaps[i + 1].at >= t) {
@@ -754,16 +781,33 @@
         if (a.s.map !== b.s.map)
             a = b;
         const k = b.at === a.at ? 1 : Math.max(0, Math.min(1, (t - a.at) / (b.at - a.at)));
+        const over = Math.min(0.1, Math.max(0, (t - b.at) / 1000));        // (past the newest: extrapolate)
+        const newest = snaps[snaps.length - 1];
+        const lead = Math.min(0.1, (Net.stats.rtt / 2 + (now - newest.at)) / 1000);
         const out = [];
-        for (const fb of b.s.f) {
-            const fa = a.s.f.find(f => f[0] === fb[0]) || fb;
-            const lerp = i => fa[i] + (fb[i] - fa[i]) * k;
+        for (const fb0 of b.s.f) {
+            let fb = fb0, fa = a.s.f.find(f => f[0] === fb[0]) || fb, kk = k;
+            if (fb[0] === myId && !sparring && newest.s.f) {     // my fighter: newest state, predicted forward
+                const n = newest.s.f.find(f => f[0] === myId) || fb;
+                const free = n[7] !== 'ko' && n[7] !== 'ledge' && n[7] !== 'mantle';
+                const px = n[1] + (free ? n[3] * lead : 0), py = n[2] + (free && !n[14] ? n[4] * lead : 0);
+                if (mine.x === null || Math.hypot(px - mine.x, py - mine.y) > 160) {
+                    mine.x = px; mine.y = py;                    // (a teleport: snap)
+                } else {
+                    mine.x += (px - mine.x) * 0.45; mine.y += (py - mine.y) * 0.45;   // reconcile smoothly
+                }
+                fb = n.slice(); fb[1] = mine.x; fb[2] = mine.y; fa = fb; kk = 1;
+            } else if (over > 0 && fb[7] !== 'ko') {
+                fb = fb.slice(); fb[1] += fb[3] * over; fb[2] += fb[14] ? 0 : fb[4] * over; fa = fb;
+            }
+            const lerp = i => fa[i] + (fb[i] - fa[i]) * kk;
             const p = fb[0] === 0 ? {name: 'Dummy', color: '#94a3b8', gear: {}} : info(fb[0]);
             out.push({id: fb[0], x: lerp(1), y: lerp(2), vx: fb[3], vy: fb[4], face: fb[5], hp: fb[6], st: fb[7],
                 ak: fb[8] || null, ap: fb[9], combo: fb[10], inv: fb[11], shield: fb[12],
-                spin: fa[13] + (fb[13] - fa[13]) * k, ground: fb[14], aimY: fb[15], dummy: fb[0] === 0,
+                spin: fa[13] + (fb[13] - fa[13]) * kk, ground: fb[14], aimY: fb[15], dummy: fb[0] === 0,
                 name: p.name, color: p.color, gear: p.gear || {}, weapon: fb[16] || null, uses: fb[17], ghost: fb[18],
-                climb: fb[19] >= 0 ? fa[19] + (fb[19] - fa[19]) * k : -1,
+                climb: fb[19] >= 0 ? fa[19] + (fb[19] - fa[19]) * kk : -1,
+                jugg: !!(fb[21] & 4), crowned: !!(fb[21] & 8), away: !!(fb[21] & 16),
                 maxHp: fb[22] || 100, rageM: fb[23] || 0,
                 team: fb[20] || null, rage: !!(fb[21] & 1), overdrive: !!(fb[21] & 2),
                 bomb: !!(b.s.bomb && b.s.bomb.id === fb[0]), bombT: b.s.bomb ? b.s.bomb.t : 0});
@@ -804,6 +848,10 @@
                 onSnapshot(s);
         }
         const v = view();
+        if (document.body.classList.contains('touch')) {                                   // the RAGE button glows when the Rage Art is ready
+            const meNow = v && v.f.find(f => f.id === myId);
+            Touch.setRage(!!meNow && meNow.st !== 'ko' && (meNow.rageM >= 100 || meNow.hp < (meNow.maxHp || 100) * 0.25));
+        }
         updateCamera(v, dt);
         draw(v, dt);
         requestAnimationFrame(frame);
@@ -828,7 +876,19 @@
                 ys.push(v.s.lavaY - 20);                // keep the rising lava in sight
             const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
             tx = (x0 + x1) / 2; ty = (y0 + y1) / 2;
-            tz = Math.max(1, Math.min(1.35, Math.min(cw / ((x1 - x0 + 520) * base), ch / ((y1 - y0 + 420) * base))));
+            // smart zoom: frame every fighter, but on a phone never so far out that a stickman is under ~50 px tall;
+            // if they can't all fit, keep you in the shot and lean toward the crowd
+            const all = Math.min(cw / W, ch / H), small = cw < 900 || ch < 500;
+            const need = Math.min(cw / (x1 - x0 + (small ? 300 : 520)), ch / (y1 - y0 + (small ? 300 : 420)));
+            const floor = small ? Math.max(all, Math.min(base, 0.5)) : base;
+            const scale = Math.max(floor, Math.min(base * 1.35, need));
+            tz = scale / base;
+            if (me && me.st !== 'ko' && need < floor) {
+                const half = cw / (2 * scale) - 80;
+                tx = Math.max(me.x - half, Math.min(me.x + half, tx));
+                const halfY = ch / (2 * scale) - 90;
+                ty = Math.max(me.y - 50 - halfY, Math.min(me.y - 50 + halfY, ty));
+            }
         }
         const k = 1 - Math.exp(-dt * (cam.slow > 0 ? 9 : 3.5));
         cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.z += (tz - cam.z) * k;
@@ -866,6 +926,7 @@
             }
         }
         if (v) {
+            Modes.drawWorld(ctx, v, clock);
             drawHazards(v.s);
             for (const [x, y] of v.an)
                 drawAnvil(x, y);
@@ -1277,8 +1338,26 @@
             particles.push({k: 'dust', x: f.x + (Math.random() - 0.5) * 34, y: f.y - Math.random() * 90,
                 vx: (Math.random() - 0.5) * 30, vy: -160 - Math.random() * 80, life: 0, max: 0.55,
                 color: Math.random() < 0.6 ? '#f43f5e' : '#facc15', size: 3 + Math.random() * 3});
-        const head = drawRig(ctx, f, clock, {gloves: s.hz === 'gloves', flash, eyes: gear.eyes, alpha: f.ghost ? 0.45 : 1,
-            glow: f.team ? TEAM_COLORS[f.team] : f.rage ? '#f43f5e' : null});
+        // squash and stretch (long in a fast rise or fall, flat on a landing), and the Juggernaut's size
+        const big = f.jugg ? 1.35 : 1;
+        const stretch = !f.ground && f.st !== 'ko' && f.st !== 'ledge' ? Math.min(0.12, Math.abs(f.vy) / 4000) : 0;
+        const squash = f.st === 'land' ? 0.14 : 0;
+        const kx = big * (1 - stretch * 0.6 + squash), ky = big * (1 + stretch - squash);
+        if (f.id === myId && !localOn && s.scene === 'match' && f.st !== 'ko') {   // your ring on the ground
+            ctx.save();
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, 26 * big, 6, 0, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(f.x, f.y); ctx.scale(kx, ky); ctx.translate(-f.x, -f.y);
+        if (f.away)
+            ctx.globalAlpha = 0.5;
+        const head0 = drawRig(ctx, f, clock, {gloves: s.hz === 'gloves', flash, eyes: gear.eyes, alpha: f.ghost || f.away ? 0.45 : 1,
+            glow: f.jugg ? '#f97316' : f.team ? TEAM_COLORS[f.team] : f.rage ? '#f43f5e' : null});
+        ctx.restore();
+        const head = head0 ? {x: f.x + (head0.x - f.x) * kx, y: f.y + (head0.y - f.y) * ky} : head0;
         if (gear.hat === 'bandana')
             drawRibbons(f, head);
         if (f.st === 'ko' || f.dummy)
@@ -1288,8 +1367,20 @@
         ctx.font = '600 14px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = f.team ? TEAM_COLORS[f.team] : f.id === myId ? '#f1f5f9' : 'rgba(226, 232, 240, 0.7)';
-        const ty = f.y - (gear.hat === 'kasa' || gear.hat === 'crown' ? 140 : 128) - (f.bomb ? 30 : 0) - (lifts.get(f.id) || 0);
+        const ty = f.y - (gear.hat === 'kasa' || gear.hat === 'crown' ? 140 : 128) - (f.bomb ? 30 : 0) - (f.jugg ? 44 : 0) - (f.crowned ? 34 : 0) -
+            (lifts.get(f.id) || 0);
         ctx.fillText(f.name, f.x, ty);
+        if (f.away) {
+            ctx.font = '700 11px system-ui, sans-serif';
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillText('📶 reconnecting…', f.x, ty + 16);
+        }
+        if (f.id === myId && !localOn && s.scene === 'match') {   // ▼ YOU, over your name
+            ctx.font = '800 13px system-ui, sans-serif';
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillText('▼ YOU', f.x, ty - 18 - (f.jugg ? 30 : 0));
+            ctx.font = '600 14px system-ui, sans-serif';
+        }
         if (localOn && s.scene === 'match' && (f.id === myId || f.id === guestId)) {   // Local 2P: who's who
             const tagCol = f.id === myId ? '#22d3ee' : '#f472b6';
             ctx.font = '800 13px system-ui, sans-serif';
@@ -1665,6 +1756,7 @@
     let sentK2 = -1;
     const bits2 = () => [...held2.values()].reduce((k, b) => k | b, 0);
 
+    let inputSeq = 0;
     function pushInput(force) {
         const idle = Hud.isDrawerOpen() || Hud.isSettingsOpen() || Hud.isControlsOpen() || Hud.isSoloOpen() ||
             Hud.isFeedbackOpen() || Hud.isMenuOpen();
@@ -1673,7 +1765,7 @@
             return Spar.input(k, mouseBits ? aim : null);
         if (force || k !== sentK || aim !== sentAim) {
             sentK = k; sentAim = aim;
-            sendMsg({t: 'in', k, aim: mouseBits ? aim : null});
+            sendMsg({t: 'in', k, aim: mouseBits ? aim : null, n: ++inputSeq});
         }
         if (localOn && guestId) {
             const k2 = idle ? 0 : bits2();
@@ -1913,6 +2005,15 @@
     for (const ev of ['pointerdown', 'keydown'])
         window.addEventListener(ev, () => Sfx.init(), {once: true});
 
-    connect();
+    let started = false;
+    const go = opts => {
+        snaps = [];
+        if (started)
+            return Net.switchTo(opts.room, opts.server);
+        started = true;
+        connect(opts);
+    };
+    Launcher.init(go);
+    Launcher.start(go);
     requestAnimationFrame(frame);
 })();
